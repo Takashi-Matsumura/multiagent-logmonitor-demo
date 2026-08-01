@@ -30,11 +30,15 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files (.env.example はテンプレートとして追跡する)
 .env*
+!.env.example
 
 # vercel
 .vercel
+
+# app data
+/data/
 
 # typescript
 *.tsbuildinfo
