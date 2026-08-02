@@ -1,9 +1,9 @@
 // 実サーバのログ収集エージェント (rsyslog omhttp / fluent-bit / vector.dev) からの
 // push 受信エンドポイント。単一JSON / JSON配列 / NDJSON / プレーンテキストを受け付ける。
-// 決定的な取り込み処理のみを同期実行し高速に応答する。LLMトリアージは非同期で走る
-// (supervisor.ingestLine を参照)。
+// 決定的な取り込み処理 (パース・正規化・DB保存) は待ってから応答する。LLMトリアージ等の
+// 後続処理は非同期で走る (pipeline.ingestLine を参照)。
 import type { NextRequest } from "next/server";
-import { ingestLine } from "@/lib/agents/supervisor";
+import { ingestLine } from "@/lib/agents/pipeline";
 import { isValidIngestAuth } from "@/lib/auth/ingest-token";
 
 export const dynamic = "force-dynamic";
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
     const message = extractMessage(item);
     if (!message) continue;
     const host = extractHost(item, fallbackHost);
-    ingestLine(host, "ingest", message);
+    await ingestLine(host, "ingest", message);
     accepted++;
   }
 

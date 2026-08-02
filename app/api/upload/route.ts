@@ -1,7 +1,7 @@
 // ログファイルの D&D アップロード (ad-hoc 一次切り分け用)。
 // syslog / auth.log / nginx access.log などをその場で解析するために使う。
 import type { NextRequest } from "next/server";
-import { ingestLine } from "@/lib/agents/supervisor";
+import { ingestLine } from "@/lib/agents/pipeline";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
 
   let accepted = 0;
   for (const line of lines) {
-    ingestLine(hostHint, "upload", line);
+    await ingestLine(hostHint, "upload", line);
     accepted++;
   }
 

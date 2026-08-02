@@ -73,7 +73,7 @@ npm run dev
 
 ### エージェントの連携 (シーケンス図)
 
-10エージェントはA2Aのような相互通信プロトコルを使っていません。実体は同一Node.jsプロセス内のTypeScript関数で、状態はすべてSQLiteを介して共有します。「Supervisor」がオーケストレーションを担うのは**ログ取り込み経路のみ**で、脆弱性診断・日次レポートは各Route Handler (`/api/inventory`, `/api/reports`) が直接エージェント関数を呼び出します (Supervisorは経由しません)。3つの起動シナリオを1枚のシーケンス図にまとめました。
+10エージェントはA2Aのような相互通信プロトコルを使っていません。実体は同一Node.jsプロセス内のTypeScript関数で、状態はすべてSQLiteを介して共有します。「Supervisor」がオーケストレーションを担うのは**ログ取り込み経路のみ**で、脆弱性診断・日次レポートは各Route Handler (`/api/inventory`, `/api/reports`) が直接エージェント関数を呼び出します (Supervisorは経由しません)。3つの起動シナリオを1枚のシーケンス図にまとめました (下図は既定のローカルモードでの関数呼び出しの流れ。エージェントを実際に別プロセスのHTTPサービスへ切り出す方法は[マルチプロセスモード](#マルチプロセスモード-エージェントを別プロセス化する)を参照)。
 
 ```mermaid
 sequenceDiagram
@@ -174,6 +174,49 @@ sequenceDiagram
     end
 ```
 
+## マルチプロセスモード (エージェントを別プロセス化する)
+
+既定では10エージェントは全て同一Next.jsプロセス内のTypeScript関数呼び出しです (A2Aのような通信プロトコルは使っていません)。ログ監視系の6エージェント (Parser / Normalizer / Triage / Correlator / Analyst / Notifier) は、**エージェント単位で**別プロセスのHTTPサービスに切り出せます。障害の切り分けや個別チューニングを、動いているシステムを止めずに行いたい場合に使います。
+
+### 起動方法
+
+```bash
+npm run agents:all   # 6サービスを色分けログ付きで一括起動 (concurrently)
+npm run dev           # 別ターミナルでNext.js
+```
+
+`.env.local` に `AGENT_TRANSPORT=http` を設定すると、Next.jsプロセスが自動的に6サービス (既定ポート4101〜4106) を使うようになります。個別の `PARSER_URL` 等を設定すれば、そのエージェントだけを切り出すこともできます (他は従来どおりローカル関数呼び出し)。
+
+### 1エージェントだけを単体デバッグする
+
+これがこのモードの主目的です。Next.jsを起動せずに、例えばTriageエージェントだけを直接叩けます。
+
+```bash
+npm run agent:triage
+curl -X POST http://127.0.0.1:4103/triage -d '{"templateId":1}'
+```
+
+各サービスは `GET /health` で `{ok, agent, pid, uptimeMs, queue}` を返します。`/agents` 画面の「エージェントサービス死活状況」パネルはこれを集約表示します。
+
+### 設計上のポイント
+
+- **Correlator→Analystの直接呼び出しを保つ**: 唯一Supervisorを経由しないエージェント間呼び出し (バースト検知時、CorrelatorがAnalystを直接起動する) は、別プロセス化後も`agent-services/correlator.ts`が自分自身の`ANALYST_URL`を見て直接HTTP呼び出しする形で再現しています
+- **LLM同時実行数の再分配**: llama.cppの物理4スロットに対し、Triageサービス(2)・Analystサービス(1)・workerプロセス(1)・Next.jsプロセス(1)に分配しています (`package.json`のnpmスクリプトを参照)。分離前は全エージェントが1つの`LLM_CONCURRENCY=4`キューを共有していたため、素朴に分離すると物理スロット数を超えて同時リクエストが飛びます
+- **`.env.local`の読み込み**: `tsx`は`.env.local`を自動読込しないため、全エージェントスクリプトで`tsx --env-file=.env.local`を使っています (これを忘れると、例えばNotifierサービス単体では`ALERT_WEBHOOK_URL`が空になりWebhookが黙って送信されません)
+- **自動リトライ・自動フォールバックはしていません**。あるエージェントが落ちている間、そのエージェントが担う処理は素通りします (例: Notifier停止中はアラートが発報されない)。取り込み自体は継続し、Triage停止中に受信したテンプレートは`triage_status='pending'`のまま残り、サービス復旧後の次回発生時に自動的に再トリアージされます (実機で確認済み)
+- **`data/logmonitor.db`を`rm`で作り直す際は全プロセスを再起動してください**。既に開いているプロセスは削除前のinodeを掴んだままになり、新しいDBファイルの内容が見えません
+
+### 実測: 通信コストのトレードオフ
+
+Parser/Normalizerは純粋関数 (DB/LLM副作用なし) なので、分離しても障害分離の価値はほぼゼロで、通信コストだけが乗ります。500行のログファイルアップロードで実測:
+
+| モード | 所要時間 |
+|---|---|
+| ローカルモード (関数呼び出し) | 約240ms |
+| Parser+Normalizerのみ別プロセス化 | 約600〜950ms |
+
+これは`app/api/upload`が行単位で逐次`await`しているためで、行ごとに2回のHTTPラウンドトリップが追加されるコストです (バッチ対応エンドポイント化や並列送信は今回のスコープ外)。
+
 ## ログ取り込み
 
 3経路に対応しています。
@@ -210,7 +253,7 @@ npm run worker
 
 ## 技術スタック
 
-Next.js 16 (App Router) / React 19 / TypeScript / Tailwind CSS v4 / `node:sqlite` (追加依存なし) / llama.cpp (gemma-3-4b-it, bge-m3) / OSV.dev API
+Next.js 16 (App Router) / React 19 / TypeScript / Tailwind CSS v4 / `node:sqlite` (追加依存なし) / llama.cpp (gemma-3-4b-it, bge-m3) / OSV.dev API / [tsx](https://github.com/privatenumber/tsx) (worker・agent-servicesの実行) / [concurrently](https://github.com/open-cli-tools/concurrently) (`agents:all`での複数プロセス一括起動)
 
 UIのアイコンは絵文字を使わず、`components/icons.tsx` の自作インラインSVG (ライブラリ追加なし、`currentColor`でライト/ダーク両テーマに自動追従) で統一しています。
 

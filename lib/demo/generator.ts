@@ -1,7 +1,7 @@
 // 合成ログジェネレータ本体。web01/db01/app01 の仮想ホストに対し、
 // 定期的にベースラインノイズを流しつつ、稀にインシデントシナリオをバーストで注入する。
 // ネットワーク不要・実サーバ不要でパイプライン全体をリアルタイムに実演するために使う。
-import { ingestLine } from "../agents/supervisor";
+import { ingestLine } from "../agents/pipeline";
 import { BASELINE_TEMPLATES, SCENARIOS, type Scenario } from "./scenarios";
 
 export const DEMO_HOSTS = ["web01", "db01", "app01"];
@@ -31,11 +31,9 @@ function randomHost(): string {
 
 function emitLine(host: string, line: string, delayMs: number): void {
   setTimeout(() => {
-    try {
-      ingestLine(host, "demo", line);
-    } catch (e) {
+    void ingestLine(host, "demo", line).catch((e) => {
       console.error("[demo] ingest失敗:", e);
-    }
+    });
   }, delayMs);
 }
 
