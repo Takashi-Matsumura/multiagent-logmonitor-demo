@@ -1,11 +1,28 @@
 // [LLM] Analyst エージェント
 // Correlator が起票したインシデント (相関済みイベント群) に対して根本原因を推定する。
 // トリアージより低頻度・高コストな呼び出しのため、インシデント単位でのみ実行する。
+//
+// 多重分析防止ガード (inFlightAnalysis) はこの関数自身が持つ。以前は呼び出し元の
+// Correlator側にあったが、「同一インシデントへの多重分析を防ぐ」という不変条件は
+// Analyst自身が守るべき責務であり、こうすることでローカル呼び出し・別プロセスからの
+// HTTP呼び出しのどちらの経路でも同じ関数を通る限り自動的に効く。
 import { callLlmJson } from "../llm/client";
 import { ANALYST_SCHEMA, ANALYST_SYSTEM_PROMPT, isAnalystResult } from "../llm/schemas";
 import { findIncidentById, listClusterTemplates, listRecentEventsForClusterHost, recordAgentRun, saveIncidentAnalysis } from "../db/queries";
 
+const inFlightAnalysis = new Set<number>();
+
 export async function analyzeIncident(incidentId: number): Promise<void> {
+  if (inFlightAnalysis.has(incidentId)) return;
+  inFlightAnalysis.add(incidentId);
+  try {
+    await analyzeIncidentInternal(incidentId);
+  } finally {
+    inFlightAnalysis.delete(incidentId);
+  }
+}
+
+async function analyzeIncidentInternal(incidentId: number): Promise<void> {
   const incident = findIncidentById(incidentId);
   if (!incident || incident.cluster_id === null || !incident.host_name) return;
 

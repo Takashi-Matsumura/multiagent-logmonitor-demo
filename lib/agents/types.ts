@@ -14,3 +14,10 @@ export interface NormalizedEvent extends ParsedLogEvent {
   pattern: string;
   fingerprint: string;
 }
+
+export interface IngestResult {
+  eventId: number;
+  templateId: number;
+  hostName: string;
+  triagePending: boolean;
+}

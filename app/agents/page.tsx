@@ -2,6 +2,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { QueueGauge } from "@/components/QueueGauge";
 import { AgentStatsPanel } from "@/components/AgentStatsPanel";
 import { AgentActivityLive } from "@/components/AgentActivityLive";
+import { AgentHealthPanel } from "@/components/AgentHealthPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default function AgentsPage() {
         description="全10エージェントの実行トレース・レイテンシ・トークン統計・LLMキューの状態"
       />
       <div className="p-6 space-y-6">
+        <AgentHealthPanel />
         <QueueGauge />
         <div className="rounded-lg border border-border bg-panel overflow-hidden">
           <div className="px-4 py-3 border-b border-border">

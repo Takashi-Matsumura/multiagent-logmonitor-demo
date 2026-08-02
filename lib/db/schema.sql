@@ -3,6 +3,9 @@
 
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
+-- busy_timeout の実体は db/index.ts の createConnection() で本スキーマ適用より前に
+-- 明示実行している (複数プロセス同時起動時のDDL競合対策)。ここでの指定は保険。
+PRAGMA busy_timeout = 5000;
 
 -- 監視対象ホスト
 CREATE TABLE IF NOT EXISTS hosts (

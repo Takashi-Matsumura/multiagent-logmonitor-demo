@@ -8,7 +8,14 @@
     "start": "next start",
     "lint": "eslint",
     "check-llm": "node scripts/check-llm.mjs",
-    "worker": "tsx worker/index.ts"
+    "worker": "LLM_CONCURRENCY=1 tsx --env-file=.env.local worker/index.ts",
+    "agent:parser": "tsx --env-file=.env.local agent-services/parser.ts",
+    "agent:normalizer": "tsx --env-file=.env.local agent-services/normalizer.ts",
+    "agent:triage": "LLM_CONCURRENCY=2 tsx --env-file=.env.local agent-services/triage.ts",
+    "agent:correlator": "tsx --env-file=.env.local agent-services/correlator.ts",
+    "agent:analyst": "LLM_CONCURRENCY=1 tsx --env-file=.env.local agent-services/analyst.ts",
+    "agent:notifier": "tsx --env-file=.env.local agent-services/notifier.ts",
+    "agents:all": "concurrently -n parser,normalizer,triage,correlator,analyst,notifier -c blue,cyan,yellow,green,magenta,red \"npm:agent:parser\" \"npm:agent:normalizer\" \"npm:agent:triage\" \"npm:agent:correlator\" \"npm:agent:analyst\" \"npm:agent:notifier\""
   },
   "dependencies": {
     "next": "16.2.12",
@@ -22,6 +29,7 @@
     "@types/nodemailer": "^8.0.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "concurrently": "^10.0.4",
     "eslint": "^9",
     "eslint-config-next": "16.2.12",
     "tailwindcss": "^4",

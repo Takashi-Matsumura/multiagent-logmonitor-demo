@@ -54,6 +54,13 @@ function createConnection(): PlainDb {
   }
 
   const raw = new DatabaseSync(DB_PATH);
+  // 複数プロセス (Next.js + agent-services + worker) が同じDBファイルを開く運用を
+  // 前提とするため、スキーマ適用より前に busy_timeout を設定する。特に複数プロセスが
+  // 同時起動して CREATE TABLE IF NOT EXISTS 等の DDL がぶつかるタイミングで、
+  // 既定 (busy_timeout=0) だと即座に SQLITE_BUSY で落ちる。
+  // 注意: DatabaseSync は完全同期APIのため、busy待機中はこのプロセスのイベントループ
+  // 全体 (HTTPサーバ含む) がブロックされる。5秒はデモ規模のトラフィックでは十分。
+  raw.exec("PRAGMA busy_timeout = 5000");
   const schemaPath = join(process.cwd(), "lib", "db", "schema.sql");
   const schema = readFileSync(schemaPath, "utf-8");
   raw.exec(schema);
